@@ -17,6 +17,11 @@ lint:
 	@echo "Linting..."
 	uv run ruff check .
 
+.PHONY: type-check
+type-check:
+	@echo "Checking types..."
+	uv run --locked ty check --python-platform linux --error-on-warning src/ptf ptf utests
+
 .PHONY: set-dev
 set-dev:
 	@echo "Installing dev-dependencies..."

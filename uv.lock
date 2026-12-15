@@ -192,6 +192,8 @@ dependencies = [
 dev = [
     { name = "pytest" },
     { name = "ruff" },
+]
+type-check = [
     { name = "ty" },
 ]
 
@@ -211,8 +213,8 @@ dev = [
     { name = "pytest", marker = "python_full_version < '3.10'", specifier = "==7.4.4" },
     { name = "pytest", marker = "python_full_version >= '3.10'", specifier = "==9.0.3" },
     { name = "ruff", specifier = "==0.17.3" },
-    { name = "ty", specifier = "==1.4.0" },
 ]
+type-check = [{ name = "ty", specifier = "==1.4.0" }]
 
 [[package]]
 name = "pycparser"

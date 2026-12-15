@@ -44,14 +44,14 @@ jobs:
   type-check:
     name: Python type check (ty)
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
     env:
       UV_PYTHON: "3.10"
     steps:
       - uses: actions/checkout@v7
       - name: Install uv
         run: ./CI/install-uv.sh
-      - name: Install development dependencies
-        run: uv sync --locked --dev
       - name: Check types
         run: make type-check
 

@@ -20,7 +20,7 @@ lint:
 .PHONY: type-check
 type-check:
 	@echo "Checking types..."
-	uv run --locked ty check --python-platform linux --error-on-warning src/ptf ptf utests
+	uv run --locked --group type-check ty check --python-platform linux --error-on-warning src/ptf ptf utests
 
 .PHONY: set-dev
 set-dev:

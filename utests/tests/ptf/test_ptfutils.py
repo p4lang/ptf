@@ -3,11 +3,12 @@
 
 import logging
 import os
+from threading import Condition
 
 import pytest
 
 import ptf
-from ptf.ptfutils import chown_to_invoking_user
+from ptf.ptfutils import chown_to_invoking_user, timed_wait
 
 INVOKING_UID = 1234
 INVOKING_GID = 5678
@@ -163,3 +164,21 @@ class TestLogFileOwnership:
 
         assert logfile.exists()
         assert chown_calls == [(str(logfile), INVOKING_UID, INVOKING_GID)]
+
+
+def test_timed_wait_uses_library_default():
+    cv = Condition()
+    with cv:
+        assert timed_wait(cv, lambda: "ready") == "ready"
+
+
+def test_timed_wait_preserves_explicit_zero(monkeypatch):
+    times = iter((10.0, 10.0, 11.0))
+    monkeypatch.setattr(ptf.ptfutils.time, "time", lambda: next(times))
+    cv = Condition()
+    waits = []
+    monkeypatch.setattr(cv, "wait", waits.append)
+
+    with cv:
+        assert timed_wait(cv, lambda: None, timeout=0) is None
+    assert waits == [0.0]

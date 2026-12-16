@@ -33,9 +33,12 @@ import struct
 from collections import defaultdict
 from collections import deque
 from collections import namedtuple
+from collections.abc import Collection
+from importlib import import_module
 from threading import Thread
 from threading import Lock
 from threading import Condition
+from typing import Protocol, cast
 from . import ptfutils
 from . import netutils
 from . import mask
@@ -52,8 +55,6 @@ except ImportError:
 
 if "linux" in sys.platform:
     from . import afpacket
-else:
-    import pcap
 
 have_pypcap = False
 # See Jira issue TSW-13
@@ -253,15 +254,21 @@ class DataPlanePacketSourceNN(DataPlanePacketSourceIface):
             self.socket.close()
             self.socket = None
 
+    def _require_open_socket(self) -> "pynng.Pair0":
+        sock = self.socket
+        if sock is None:
+            raise RuntimeError("NNG packet source is closed")
+        return sock
+
     def fileno(self):
         """
         Return an integer file descriptor that can be passed to select(2).
         """
-        return self.socket.recv_fd
+        return self._require_open_socket().recv_fd
 
     def __send_port_msg(self, msg_type, port_number, more):
         hdr = struct.pack("<iii", msg_type, port_number, more)
-        self.socket.send(hdr)
+        self._require_open_socket().send(hdr)
 
     def __send_info_req_msg(self, port_number, info_type):
         self.__send_port_msg(self.MSG_TYPE_INFO_REQ, port_number, info_type)
@@ -293,21 +300,23 @@ class DataPlanePacketSourceNN(DataPlanePacketSourceIface):
     def __handle_info_rep(self, port_number, info_type, msg):
         fmt = "<i"
         (status,) = struct.unpack_from(fmt, msg)
-        if status != self.MSG_INFO_STATUS_SUCCESS:
-            msg = None
-        else:
-            msg = msg[struct.calcsize(fmt) :]
+        payload = (
+            msg[struct.calcsize(fmt) :]
+            if status == self.MSG_INFO_STATUS_SUCCESS
+            else None
+        )
         if info_type == self.MSG_INFO_TYPE_HWADDR:
             with self.cvar:
-                self.mac_addresses[port_number] = msg
+                self.mac_addresses[port_number] = payload
                 self.cvar.notify_all()
         elif info_type == self.MSG_INFO_TYPE_CTRS:
+            counters = None if payload is None else struct.unpack_from("<ii", payload)
             with self.cvar:
-                self.nn_counters[port_number] = struct.unpack_from("<ii", msg)
+                self.nn_counters[port_number] = counters
                 self.cvar.notify_all()
 
     def recv(self):
-        msg = self.socket.recv()
+        msg = self._require_open_socket().recv()
         fmt = "<iii"
         msg_type, port_number, more = struct.unpack_from(fmt, msg)
         if port_number not in self.ports:
@@ -330,7 +339,7 @@ class DataPlanePacketSourceNN(DataPlanePacketSourceIface):
             len(packet),
             packet,
         )
-        self.socket.send(msg)
+        self._require_open_socket().send(msg)
         return len(packet)
 
     def get_info(self, port_number, cache, send_request, timeout=2):
@@ -517,6 +526,13 @@ class DataPlanePort(DataPlanePortIface, DataPlanePacketSourceIface):
         return netutils.get_mac(self.interface_name)
 
 
+class _PcapHandle(Protocol):
+    def setnonblock(self) -> None: ...
+    def fileno(self) -> int: ...
+    def __next__(self) -> tuple[float, bytes]: ...
+    def sendpacket(self, packet: bytes, /) -> int: ...
+
+
 class DataPlanePortPcap:
     """
     Alternate port implementation using libpcap. This is required for recent
@@ -528,7 +544,13 @@ class DataPlanePortPcap:
     def __init__(self, interface_name, device_number, port_number, config={}):
         self.device_number = device_number
         self.port_number = port_number
-        self.pcap = pcap.pcap(interface_name)
+        try:
+            pcap = import_module("pcap")
+        except ModuleNotFoundError as exc:
+            if exc.name != "pcap":
+                raise
+            raise ImportError("DataPlanePortPcap requires pypcap") from exc
+        self.pcap = cast(_PcapHandle, pcap.pcap(interface_name))
         self.pcap.setnonblock()
 
     def fileno(self):
@@ -542,7 +564,7 @@ class DataPlanePortPcap:
         return self
 
     def send(self, packet):
-        return self.pcap.inject(packet, len(packet))
+        return self.pcap.sendpacket(packet)
 
     def down(self):
         pass
@@ -712,7 +734,7 @@ class DataPlane(Thread):
         port_id = (device_number, port_number)
         with self.cvar:
             if port_id not in self.ports:
-                self.logger.warn(
+                self.logger.warning(
                     "Invalid port_remove: no port {} for device {}".format(
                         port_number, device_number
                     )
@@ -739,7 +761,7 @@ class DataPlane(Thread):
             % (len(packet), device_number, port_number)
         )
         if len(packet) < 15 and sys.platform.startswith("linux"):
-            self.logger.warn(
+            self.logger.warning(
                 "The %s kernel may not send packets smaller than 15 bytes", sys.platform
             )
         with self.cvar:
@@ -809,6 +831,8 @@ class DataPlane(Thread):
     class PollSuccess(PollResult):
         """Returned by poll() when it successfully finds a matching packet."""
 
+        expected_packet: "bytes | packet.Packet | mask.Mask | None"
+
         def __new__(cls, device, port, packet, expected_packet, time):
             """Initialize. (We're an immutable tuple, so we can't use __init__.)"""
             self = super(DataPlane.PollSuccess, cls).__new__(
@@ -852,6 +876,10 @@ class DataPlane(Thread):
         For backwards compatibility, when a PollFailure is treated as a tuple
         and unpacked, all PollResult fields are 'None'.
         """
+
+        expected_packet: "bytes | packet.Packet | mask.Mask | None"
+        recent_packets: Collection[bytes]
+        packet_count: int
 
         def __new__(cls, expected_packet, recent_packets, packet_count):
             """Initialize. (We're an immutable tuple, so we can't use __init__.)"""
@@ -943,27 +971,21 @@ class DataPlane(Thread):
             return True
 
         if exp_pkt and (port_number is None):
-            self.logger.warn("Dataplane poll with exp_pkt but no port number")
+            self.logger.warning("Dataplane poll with exp_pkt but no port number")
 
-        # A nested function can't assign to variables in its enclosing function
-        # in Python 2, so the conventional hack is to put them in a dict.
-        grab_log = {
-            # A ring buffer to hold recent non-matching packets.
-            "recent_packets": deque(maxlen=DataPlane.POLL_MAX_RECENT_PACKETS),
-            # A count of the total packets received. Since 'recent_packets' is a
-            # ring buffer, we can't simply check its length.
-            "packet_count": 0,
-        }
+        recent_packets: deque[bytes] = deque(maxlen=DataPlane.POLL_MAX_RECENT_PACKETS)
+        packet_count = 0
 
         # Retrieve the packet. Returns (device number, port number, packet, time).
         def grab():
+            nonlocal packet_count
             self.logger.debug("Grabbing packet")
             for rcv_port_number, pkt, timestamp in self.packets(
                 device_number, port_number
             ):
                 rcv_device_number = device_number
-                grab_log["recent_packets"].append(pkt)
-                grab_log["packet_count"] += 1
+                recent_packets.append(pkt)
+                packet_count += 1
                 self.logger.debug(
                     "Checking packet from device %d, port %d",
                     rcv_device_number,
@@ -989,9 +1011,7 @@ class DataPlane(Thread):
                 device_number,
                 port_number,
             )
-            return DataPlane.PollFailure(
-                exp_pkt, grab_log["recent_packets"], grab_log["packet_count"]
-            )
+            return DataPlane.PollFailure(exp_pkt, recent_packets, packet_count)
 
         return ret
 

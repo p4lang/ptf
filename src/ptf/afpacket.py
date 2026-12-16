@@ -70,7 +70,7 @@ class struct_tpacket_auxdata(Structure):
 libc = CDLL("libc.so.6")
 recvmsg = libc.recvmsg
 recvmsg.argtypes = [c_int, POINTER(struct_msghdr), c_int]
-recvmsg.retype = c_int
+recvmsg.restype = c_ssize_t
 
 
 def enable_auxdata(sk):

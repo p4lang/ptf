@@ -666,7 +666,13 @@ def simple_geneve_packet(
                 / udp_hdr
             )
 
-    pkt = pkt / packet.GENEVE(vni=geneve_vni, proto=geneve_proto)
+    pkt = pkt / packet.GENEVE(
+        version=geneve_ver,
+        reserved=geneve_reserved,
+        vni=geneve_vni,
+        reserved2=geneve_reserved2,
+        proto=geneve_proto,
+    )
 
     if inner_frame:
         pkt = pkt / inner_frame
@@ -734,7 +740,7 @@ def simple_nvgre_packet(
     if MINSIZE > pktlen:
         pktlen = MINSIZE
 
-    nvgre_hdr = packet.NVGRE(vsid=nvgre_tni, flowid=nvgre_flowid)
+    nvgre_hdr = packet.NVGRE(version=nvgre_version, vsid=nvgre_tni, flowid=nvgre_flowid)
 
     ip_tos = ip_make_tos(ip_tos, ip_ecn, ip_dscp)
 
@@ -2611,6 +2617,8 @@ def simple_qinq_tcp_packet(
     @param ip_dscp IP ToS DSCP
     @param tcp_dport TCP destination port
     @param ip_sport TCP source port
+    @param ip_ihl IP header length
+    @param ip_options IP options
     @param payload TCP payload, truncated if necessary to fit pktlen
 
     Generates a TCP request.  Users
@@ -2623,12 +2631,24 @@ def simple_qinq_tcp_packet(
 
     ip_tos = ip_make_tos(ip_tos, ip_ecn, ip_dscp)
 
+    if not ip_options:
+        ip_hdr = packet.IP(src=ip_src, dst=ip_dst, tos=ip_tos, ttl=ip_ttl, ihl=ip_ihl)
+    else:
+        ip_hdr = packet.IP(
+            src=ip_src,
+            dst=ip_dst,
+            tos=ip_tos,
+            ttl=ip_ttl,
+            ihl=ip_ihl,
+            options=ip_options,
+        )
+
     # Note Dot1Q.id is really CFI
     pkt = (
         packet.Ether(dst=eth_dst, src=eth_src)
         / packet.Dot1Q(prio=dl_vlan_pcp_outer, id=dl_vlan_cfi_outer, vlan=dl_vlan_outer)
         / packet.Dot1Q(prio=vlan_pcp, id=dl_vlan_cfi, vlan=vlan_vid)
-        / packet.IP(src=ip_src, dst=ip_dst, tos=ip_tos, ttl=ip_ttl, ihl=ip_ihl)
+        / ip_hdr
         / packet.TCP(sport=tcp_sport, dport=tcp_dport)
     )
 

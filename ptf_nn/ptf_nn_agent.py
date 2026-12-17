@@ -202,6 +202,14 @@ parser.add_argument(
     default=0,
     help="Specify an interface socket send buffer size",
 )
+parser.add_argument(
+    "--socket-recv-size",
+    type=int,
+    dest="socket_recv_size",
+    metavar="SIZE",
+    default=10240,
+    help="Specify the size of the buffer used to read packets from the AF_PACKET interface sockets. Larger packets are truncated to this size.",
+)
 
 args = parser.parse_args()
 
@@ -213,7 +221,15 @@ logger = logging.getLogger("ptf_nn_agent")
 
 
 class IfaceMgr(threading.Thread):
-    def __init__(self, dev, port, iface_name, iface_rcv_buf=0, iface_snd_buf=0):
+    def __init__(
+        self,
+        dev,
+        port,
+        iface_name,
+        iface_rcv_buf=0,
+        iface_snd_buf=0,
+        socket_recv_size=10240,
+    ):
         threading.Thread.__init__(self)
         self.daemon = True
         self.rx_ctr = 0
@@ -223,6 +239,7 @@ class IfaceMgr(threading.Thread):
         self.iface_name = iface_name
         self.iface_rcv_buf = iface_rcv_buf
         self.iface_snd_buf = iface_snd_buf
+        self.socket_recv_size = socket_recv_size
         self.ready = False
 
     def forward(self, p):
@@ -322,7 +339,7 @@ class IfaceMgr(threading.Thread):
                     )
                 )
                 while True:
-                    msg = afpacket.recv(self.socket, 4096)
+                    msg = afpacket.recv(self.socket, self.socket_recv_size)
                     self.received(msg)
             except (socket.error, RuntimeError) as err:
                 logger.debug(
@@ -463,7 +480,14 @@ def main():
         logger.setLevel(logging.INFO)
 
     for dev, port, iface in args.interfaces:
-        i = IfaceMgr(dev, port, iface, args.iface_rcv_buf, args.iface_snd_buf)
+        i = IfaceMgr(
+            dev,
+            port,
+            iface,
+            args.iface_rcv_buf,
+            args.iface_snd_buf,
+            args.socket_recv_size,
+        )
         i.start()
         iface_mgrs[(dev, port)] = i
 

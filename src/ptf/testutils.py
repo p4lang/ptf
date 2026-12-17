@@ -183,7 +183,14 @@ def simple_tcp_packet_ext_taglist(
         pkt = (
             pkt
             / packet.IP(
-                src=ip_src, dst=ip_dst, tos=ip_tos, ttl=ip_ttl, id=ip_id, ihl=ip_ihl
+                src=ip_src,
+                dst=ip_dst,
+                tos=ip_tos,
+                ttl=ip_ttl,
+                id=ip_id,
+                ihl=ip_ihl,
+                frag=ip_frag,
+                options=ip_options or [],
             )
             / tcp_hdr
         )
@@ -450,7 +457,14 @@ def simple_udp_packet(
             packet.Ether(dst=eth_dst, src=eth_src)
             / packet.Dot1Q(prio=vlan_pcp, id=dl_vlan_cfi, vlan=vlan_vid)
             / packet.IP(
-                src=ip_src, dst=ip_dst, tos=ip_tos, ttl=ip_ttl, ihl=ip_ihl, id=ip_id
+                src=ip_src,
+                dst=ip_dst,
+                tos=ip_tos,
+                ttl=ip_ttl,
+                ihl=ip_ihl,
+                id=ip_id,
+                flags=ip_flag,
+                options=ip_options or [],
             )
             / udp_hdr
         )
@@ -633,6 +647,7 @@ def simple_geneve_packet(
                 id=ip_id,
                 flags=ip_flags,
                 ihl=ip_ihl,
+                options=ip_options or [],
             )
             / udp_hdr
         )
@@ -758,6 +773,7 @@ def simple_nvgre_packet(
                 id=ip_id,
                 flags=ip_flags,
                 ihl=ip_ihl,
+                options=ip_options or [],
             )
             / nvgre_hdr
         )
@@ -888,6 +904,7 @@ def simple_vxlan_packet(
                 id=ip_id,
                 flags=ip_flags,
                 ihl=ip_ihl,
+                options=ip_options or [],
             )
             / udp_hdr
         )
@@ -1131,6 +1148,7 @@ def simple_gre_packet(
                 id=ip_id,
                 flags=ip_flags,
                 ihl=ip_ihl,
+                options=ip_options or [],
             )
             / gre_hdr
         )
@@ -1419,6 +1437,7 @@ def simple_gre_erspan_packet(
                 id=ip_id,
                 flags=ip_flags,
                 ihl=ip_ihl,
+                options=ip_options or [],
             )
             / gre_hdr
             / erspan_hdr
@@ -1563,6 +1582,7 @@ def ipv4_erspan_pkt(
                 id=ip_id,
                 flags=ip_flags,
                 ihl=ip_ihl,
+                options=ip_options or [],
             )
             / erspan_hdr
         )
@@ -1719,6 +1739,7 @@ def ipv4_erspan_platform_pkt(
                 id=ip_id,
                 flags=ip_flags,
                 ihl=ip_ihl,
+                options=ip_options or [],
             )
             / erspan_hdr
         )
@@ -1895,6 +1916,7 @@ def simple_ipv4ip_packet(
                 id=ip_id,
                 flags=ip_flags,
                 ihl=ip_ihl,
+                options=ip_options or [],
             )
         )
     else:
@@ -2408,6 +2430,7 @@ def simple_ip_packet(
                 id=ip_id,
                 ihl=ip_ihl,
                 proto=ip_proto,
+                options=ip_options or [],
             )
         )
     else:
@@ -2722,7 +2745,13 @@ def simple_igmp_packet(
             packet.Ether(dst=eth_dst, src=eth_src)
             / packet.Dot1Q(prio=vlan_pcp, id=dl_vlan_cfi, vlan=vlan_vid)
             / packet.IP(
-                src=ip_src, dst=ip_dst, tos=ip_tos, ttl=ip_ttl, id=ip_id, ihl=ip_ihl
+                src=ip_src,
+                dst=ip_dst,
+                tos=ip_tos,
+                ttl=ip_ttl,
+                id=ip_id,
+                ihl=ip_ihl,
+                options=ip_options or [],
             )
         )
     else:
@@ -3870,7 +3899,14 @@ def simple_rocev2_packet(
             packet.Ether(dst=eth_dst, src=eth_src)
             / packet.Dot1Q(prio=vlan_pcp, id=dl_vlan_cfi, vlan=vlan_vid)
             / packet.IP(
-                src=ip_src, dst=ip_dst, tos=ip_tos, ttl=ip_ttl, ihl=ip_ihl, id=ip_id
+                src=ip_src,
+                dst=ip_dst,
+                tos=ip_tos,
+                ttl=ip_ttl,
+                ihl=ip_ihl,
+                id=ip_id,
+                flags=ip_flag,
+                options=ip_options or [],
             )
             / udp_hdr
             / bth_hdr

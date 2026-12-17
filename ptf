@@ -24,7 +24,8 @@ import logging
 import unittest
 import time
 import os
-import importlib
+import importlib.machinery
+import importlib.util
 import random
 import signal
 import fnmatch
@@ -91,8 +92,8 @@ config_default = {
     "test_params": None,
     "failfast": False,
     "fail_skipped": False,
-    "default_timeout": 2.0,
-    "default_negative_timeout": 0.1,
+    "default_timeout": ptf.ptfutils.DEFAULT_TIMEOUT,
+    "default_negative_timeout": ptf.ptfutils.DEFAULT_NEGATIVE_TIMEOUT,
     "minsize": 0,
     "random_seed": None,
     "disable_ipv6": False,
@@ -115,9 +116,35 @@ config_default = {
 def import_module(root_path, module_name):
     """Try to import a module and class directly instead of the typical
     Python method. Allows for dynamic imports."""
-    finder = importlib.machinery.PathFinder()
-    module_specs = finder.find_spec(module_name, [root_path])
-    return module_specs.loader.load_module()
+    spec = importlib.machinery.PathFinder.find_spec(module_name, [root_path])
+    if spec is None or spec.loader is None:
+        raise ModuleNotFoundError(
+            f"No module named {module_name!r} in {root_path!r}", name=module_name
+        )
+
+    previous = sys.modules.get(module_name)
+    if previous is None:
+        module = importlib.util.module_from_spec(spec)
+    else:
+        # Keep the module identity when re-executing an already imported platform.
+        module = previous
+        module.__spec__ = spec
+        module.__loader__ = spec.loader
+        module.__package__ = spec.parent
+        if spec.has_location:
+            module.__file__ = spec.origin
+            module.__dict__["__cached__"] = spec.cached
+        if spec.submodule_search_locations is not None:
+            module.__path__ = spec.submodule_search_locations
+
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if previous is None:
+            sys.modules.pop(module_name, None)
+        raise
+    return sys.modules[module_name]
 
 
 def config_setup():
@@ -486,23 +513,20 @@ def xunit_setup(config):
     Set up xUnit output based on config
     """
 
-    if not config["xunit"]:
-        return
-
     if os.path.exists(config["xunit_dir"]):
         shutil.rmtree(config["xunit_dir"])
     os.makedirs(config["xunit_dir"])
     ptf.ptfutils.chown_to_invoking_user(config["xunit_dir"])
 
 
-def pcap_setup(config):
+def pcap_setup(config, dataplane):
     """
     Set up dataplane packet capturing based on config
     """
 
     if config["log_dir"] == None:
         filename = os.path.splitext(config["log_file"])[0] + ".pcap"
-        ptf.dataplane_instance.start_pcap(filename)
+        dataplane.start_pcap(filename)
     else:
         # start_pcap is called per-test in base_tests
         pass
@@ -731,7 +755,6 @@ new_config, args = config_setup()
 ptf.config.update(new_config)
 
 logging_setup(config)
-xunit_setup(config)
 logging.info("++++++++ " + time.asctime() + " ++++++++")
 
 # import after logging is configured so that scapy error logs (from importing
@@ -862,13 +885,13 @@ platform_mod = None
 try:
     platform_mod = import_module(config["platform_dir"], platform_name)
 except:
-    logging.warn("Failed to import " + platform_name + " platform module")
+    logging.warning("Failed to import " + platform_name + " platform module")
     raise
 
 try:
     platform_mod.platform_config_update(config)
 except:
-    logging.warn("Could not run platform host configuration")
+    logging.warning("Could not run platform host configuration")
     raise
 
 if config["port_map"] is None:
@@ -898,33 +921,32 @@ else:
 signal.signal(signal.SIGINT, signal.SIG_DFL)
 
 if __name__ == "__main__":
+    if config["xunit"]:
+        import xmlrunner
+
+        xunit_setup(config)
+        runner = xmlrunner.XMLTestRunner(
+            output=config["xunit_dir"], outsuffix="", verbosity=2
+        )
+    else:
+        runner = unittest.TextTestRunner(verbosity=2)
+
     profiler = profiler_setup(config)
 
     if config["port_map"]:
         import ptf.dataplane
 
         # Set up the dataplane only when the selected platform exposes ports.
-        ptf.dataplane_instance = ptf.dataplane.DataPlane(config)
-        pcap_setup(config)
+        dataplane = ptf.dataplane.DataPlane(config)
+        ptf.dataplane_instance = dataplane
+        pcap_setup(config, dataplane)
         for port_id, ifname in config["port_map"].items():
             device, port = port_id
-            ptf.dataplane_instance.port_add(ifname, device, port)
+            dataplane.port_add(ifname, device, port)
     else:
         ptf.dataplane_instance = None
 
     logging.info("*** TEST RUN START: " + time.asctime())
-    if config["xunit"]:
-        try:
-            import xmlrunner  # fail-fast if module missing
-        except ImportError as ex:
-            ptf.dataplane_instance.kill()
-            profiler_teardown(profiler)
-            raise ex
-        runner = xmlrunner.XMLTestRunner(
-            output=config["xunit_dir"], outsuffix="", verbosity=2
-        )
-    else:
-        runner = unittest.TextTestRunner(verbosity=2)
     result = runner.run(test_suite)
     if config["xunit"]:
         # The XML result files are only written once the run completes.

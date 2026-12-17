@@ -18,8 +18,11 @@ import fcntl
 import logging
 import signal
 
-default_timeout = None  # set by ptf
-default_negative_timeout = None  # set by ptf
+DEFAULT_TIMEOUT = 2.0
+DEFAULT_NEGATIVE_TIMEOUT = 0.1
+
+default_timeout = DEFAULT_TIMEOUT  # May be overridden by the launcher.
+default_negative_timeout = DEFAULT_NEGATIVE_TIMEOUT
 
 
 def gen_xid():
@@ -78,8 +81,8 @@ There is deliberately no support for an infinite timeout.
 """
 
 
-def timed_wait(cv, fn, timeout=None):
-    if timeout == None:
+def timed_wait(cv, fn, timeout: float | None = None):
+    if timeout is None:
         timeout = default_timeout
 
     end_time = time.time() + timeout
@@ -113,7 +116,7 @@ class EventDescriptor:
         try:
             os.write(self.pipe_wr, "x".encode("utf-8"))
         except OSError as e:
-            logging.warn("Failed to notify EventDescriptor: %s", e)
+            logging.warning("Failed to notify EventDescriptor: %s", e)
 
     def wait(self):
         os.read(self.pipe_rd, 1)
@@ -135,7 +138,7 @@ class Timeout:
 
             self.supported = True
         except ImportError:
-            logging.warn(
+            logging.warning(
                 "Your platform does not support alarm signals, "
                 "the Timeout feature is therefore not supported"
             )
@@ -146,7 +149,7 @@ class Timeout:
             self.valid = True
         else:
             self.valid = False
-            logging.warn("Invalid timeout requested")
+            logging.warning("Invalid timeout requested")
 
     def __enter__(self):
         if not self.supported or not self.valid:

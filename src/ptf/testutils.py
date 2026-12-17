@@ -17,6 +17,7 @@ from . import packet
 
 import ptf
 import ptf.dataplane
+import ptf.mask
 import ptf.parse
 import ptf.ptfutils
 from io import StringIO
@@ -3664,17 +3665,19 @@ def verify_each_packet_on_multiple_port_lists(
 
 def verify_packet_prefix(test, pkt, port, len, device_number=0, timeout=None):
     """
-    Check that an expected packet is received
+    Check that a packet whose first len bytes match those of pkt is received
     """
-    logging.debug("Checking for pkt on port %r", port)
+    logging.debug("Checking for pkt on device %d, port %r", device_number, port)
     if timeout is None:
         timeout = ptf.ptfutils.default_timeout
+    exp_pkt = ptf.mask.Mask(bytes(pkt)[:len], ignore_extra_bytes=True)
     result = test.dataplane.poll(
-        port_number=port, timeout=timeout, exp_pkt=bytes(pkt)[:len]
+        device_number=device_number, port_number=port, timeout=timeout, exp_pkt=exp_pkt
     )
     if isinstance(result, test.dataplane.PollFailure):
         test.fail(
-            "Did not receive expected packet on port %r\n.%s" % (port, result.format())
+            "Did not receive expected packet on device %d, port %r.\n%s"
+            % (device_number, port, result.format())
         )
 
 

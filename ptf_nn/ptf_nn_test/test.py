@@ -283,3 +283,22 @@ class VerifyPacketsOnMultiplePortListsTest(DataplaneBaseTest):
             testutils.verify_each_packet_on_multiple_port_lists(
                 self, pkts=[pkt1, pkt1], ports=[[0, 2, 3], [0, 1]], device_number=1
             )
+
+
+class VerifyPacketPrefixTest(DataplaneBaseTest):
+    def __init__(self):
+        DataplaneBaseTest.__init__(self)
+
+    def runTest(self):
+        pkt = testutils.simple_tcp_packet(pktlen=400)
+        testutils.send_packet(self, (0, 1), pkt)
+        print("packet sent")
+        testutils.verify_packet_prefix(self, pkt, 1, 64, device_number=1)
+        testutils.verify_no_other_packets(self, 1)
+
+        # negative test: a packet with a different prefix should not match
+        other_pkt = testutils.simple_tcp_packet(pktlen=400, eth_dst="00:11:11:11:11:11")
+        with self.assertRaises(AssertionError):
+            testutils.send_packet(self, (0, 1), pkt)
+            print("packet sent")
+            testutils.verify_packet_prefix(self, other_pkt, 1, 64, device_number=1)

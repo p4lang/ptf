@@ -39,6 +39,21 @@ environment, use `make set-dev` or `uv sync --dev`.
 More information about Ruff, you find at
 [Ruff's GitHub Page](https://github.com/astral-sh/ruff)
 
+Run `make type-check` to install the optional `type-check` dependency group
+and check `src/ptf`, the `ptf` launcher, and `utests/` with ty. The check
+targets Linux and the project's minimum Python version.
+
+ty's preview baseline in `ty-baseline.json` records existing diagnostics.
+Errors and warnings outside the baseline fail the check. A new diagnostic
+can match an existing record if it has the same rule and source span shape
+in the same file. Review new diagnostics before updating the baseline. After
+fixing a recorded finding, regenerate the baseline and review its diff.
+
+```bash
+uv run --locked --group type-check ty check --update-baseline --python-platform linux \
+  --error-on-warning src/ptf ptf utests
+```
+
 ---
 
 # Longer Start

@@ -102,3 +102,83 @@ def test_module_and_class_fixtures_run():
     assert out.count(">>>ModuleFixtureProbeTwo.tearDownClass") == 1
     assert ">>>ModuleFixtureProbeOne.runTest" in out
     assert ">>>ModuleFixtureProbeTwo.runTest" in out
+
+
+def write_test_file(path, body="pass", prefix=""):
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(
+        f"import unittest\n{prefix}\n"
+        "class Example(unittest.TestCase):\n"
+        f"    def runTest(self):\n        {body}\n"
+    )
+
+
+def run_ptf_dir(test_dir, *args):
+    return run_ptf(
+        ["--test-dir", str(test_dir), "--platform", "dummy", "--allow-user", *args]
+    )
+
+
+def list_test_names(test_dir):
+    rc, out = run_ptf_dir(test_dir, "--list-test-names")
+    assert rc == 0
+    return [line for line in out.splitlines() if not line.startswith("Using ")]
+
+
+def test_file_named_like_loaded_module(tmp_path):
+    write_test_file(
+        tmp_path / "logging.py",
+        body="import logging; logging.getLogger(); print('>>>runTest')",
+        prefix="def setUpModule():\n    print('>>>setUpModule')\n",
+    )
+
+    rc, out = run_ptf_dir(tmp_path, "--list")
+    assert rc == 0
+    assert "Module logging:" in out
+    assert "1 modules shown with a total of 1 tests" in out
+
+    assert list_test_names(tmp_path) == ["logging.Example"]
+
+    rc, out = run_ptf_dir(tmp_path, "logging.Example")
+    assert rc == 0
+    assert out.count(">>>setUpModule") == 1
+    assert out.count(">>>runTest") == 1
+
+
+def test_files_with_same_name_in_different_directories(tmp_path):
+    write_test_file(tmp_path / "a" / "same.py", body="print('>>>a')")
+    write_test_file(tmp_path / "b" / "same.py", body="print('>>>b')")
+    other = tmp_path / "b" / "same.py"
+    other.write_text(other.read_text().replace("Example", "Other"))
+
+    rc, out = run_ptf_dir(tmp_path, "same")
+    assert rc == 0
+    assert ">>>a" in out
+    assert ">>>b" in out
+
+
+def test_first_of_two_identically_named_tests_is_kept(tmp_path):
+    write_test_file(tmp_path / "a" / "same.py", body="print('>>>a')")
+    write_test_file(tmp_path / "b" / "same.py", body="print('>>>b')")
+
+    rc, out = run_ptf_dir(tmp_path, "same.Example")
+    assert rc == 0
+    assert ">>>a" in out
+    assert ">>>b" not in out
+
+
+def test_imported_test_file_is_loaded_once(tmp_path):
+    write_test_file(tmp_path / "zzz.py", prefix="print('>>>loaded')\n")
+    (tmp_path / "aaa.py").write_text("import zzz\n")
+
+    assert list_test_names(tmp_path) == [">>>loaded", "zzz.Example"]
+
+
+def test_nested_package_init_is_not_run_as_a_test(tmp_path):
+    write_test_file(tmp_path / "example.py")
+    (tmp_path / "__init__.py").write_text("")
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("from . import helper\n")
+    (tmp_path / "pkg" / "helper.py").write_text("")
+
+    assert list_test_names(tmp_path) == ["example.Example"]

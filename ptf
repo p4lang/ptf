@@ -25,6 +25,7 @@ import unittest
 import time
 import os
 import importlib
+import importlib.util
 import random
 import signal
 import fnmatch
@@ -537,6 +538,40 @@ def profiler_teardown(profiler):
     ptf.ptfutils.chown_to_invoking_user(config["profile_file"])
 
 
+def load_test_file(root, modname):
+    """
+    Import a test file from the given directory.
+
+    If a module loaded from somewhere else already uses the file's name, such as
+    the standard logging module for logging.py, that module is left in place and
+    the file is loaded under a different name.
+    """
+    if modname not in sys.modules:
+        return import_module(root, modname)
+
+    path = os.path.join(root, modname + ".py")
+    cached = sys.modules[modname]
+    cached_path = getattr(cached, "__file__", None)
+    # Every package has an __init__.py, so that name never identifies a test.
+    if modname == "__init__" or (
+        cached_path and os.path.realpath(cached_path) == os.path.realpath(path)
+    ):
+        return cached
+
+    unique_name = base_name = "ptf_test_" + modname
+    suffix = 1
+    while unique_name in sys.modules:
+        suffix += 1
+        unique_name = "%s_%d" % (base_name, suffix)
+
+    spec = importlib.util.spec_from_file_location(unique_name, path)
+    mod = importlib.util.module_from_spec(spec)
+    # unittest looks up setUpModule and tearDownModule through sys.modules.
+    sys.modules[unique_name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def load_test_modules(config):
     """
     Load tests from the test_dir directory.
@@ -571,10 +606,7 @@ def load_test_modules(config):
             modname = os.path.splitext(os.path.basename(filename))[0]
 
             try:
-                if modname in sys.modules:
-                    mod = sys.modules[modname]
-                else:
-                    mod = import_module(root, modname)
+                mod = load_test_file(root, modname)
             except:
                 logging.warning("Could not import file " + filename)
                 raise
@@ -588,7 +620,18 @@ def load_test_modules(config):
                 and hasattr(v, "runTest")
             )
             if tests:
+                # Files in different directories can share a name
+                _, known_tests = result.setdefault(modname, (mod, {}))
                 for testname, test in tests.items():
+                    if known_tests.setdefault(testname, test) is not test:
+                        logging.warning(
+                            "Ignoring %s.%s from %s: another file defines it",
+                            modname,
+                            testname,
+                            os.path.join(root, filename),
+                        )
+                        continue
+
                     # Set default annotation values
                     if not hasattr(test, "_groups"):
                         test._groups = []
@@ -614,8 +657,6 @@ def load_test_modules(config):
                     if not test._disabled and not test._nonstandard:
                         test._groups.append("standard")
                         test._groups.append("all")  # backwards compatibility
-
-                result[modname] = (mod, tests)
 
     return result
 
@@ -777,7 +818,7 @@ group or their module's test group.""")
     for modname, (mod, tests) in test_modules.items():
         mod_count += 1
         desc = (mod.__doc__ or "No description").strip().split("\n")[0]
-        start_str = "  Module " + mod.__name__ + ": "
+        start_str = "  Module " + modname + ": "
         print(start_str + _space_to(22, start_str) + desc)
         for testname, test in list(tests.items()):
             try:

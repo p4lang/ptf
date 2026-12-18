@@ -80,7 +80,8 @@ class IPv6(Base, ValidateSrcDst):
         if body_copy.name == "ICMPv6Unknown":
             self._body = body_copy
             self.nh = 58
-            self._body.chksum = self.l4_checksum()
+            if not self._body.is_lock("chksum"):
+                self._body._chksum = self.l4_checksum()
             return self
         if body_copy.name == "IP":
             self._body = body_copy
@@ -110,9 +111,10 @@ class IPv6(Base, ValidateSrcDst):
         raise ValueError("Unsupported binding")
 
     def l4_checksum(self):
-        """Calculate tcp checksum"""
+        """Calculate checksum of the L4 header"""
         binary = ""
-        if self._body.name == "TCP":
+        # These checksums also cover the IPv6 pseudo-header
+        if self._body.name in ("TCP", "ICMPv6Unknown"):
             src = int(ipaddress.IPv6Address(six.ensure_text(self.src)))
             dst = int(ipaddress.IPv6Address(six.ensure_text(self.dst)))
             src_ip = to_bin(src, 128)
@@ -149,7 +151,7 @@ class IPv6(Base, ValidateSrcDst):
         if isinstance(self._body, (six.binary_type, six.string_types)):
             return
 
-        if self._body.name not in ("TCP", "ICMP", "GRE"):
+        if self._body.name not in ("TCP", "ICMP", "ICMPv6Unknown", "GRE"):
             return
 
         if self._body.is_lock("chksum", False):

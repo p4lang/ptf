@@ -32,16 +32,29 @@ class ICMPv6Unknown(Base):
 
     name = "ICMPv6Unknown"
 
+    _chksum = 0
+
     def __init__(self, **kwargs):
         Base._prepare_kwargs(kwargs)
 
         super(ICMPv6Unknown, self).__init__()
         self.type = kwargs.pop("type", 8)
         self.code = kwargs.pop("code", 0)
-        self.chksum = kwargs.pop("chksum", 0)
+        if "chksum" in kwargs:
+            self.chksum = kwargs.pop("chksum")
         self.msgbody = kwargs.pop("msgbody", "")
         if kwargs:
             raise ValueError("Unsupported key(s) %s" % list(kwargs.keys()))
+
+    @property
+    def chksum(self):
+        return self._chksum
+
+    @chksum.setter
+    def chksum(self, custom_chksum):
+        # Keep a checksum set by the user instead of calculating it
+        self.lock("chksum")
+        self._chksum = custom_chksum
 
     def _members(self):
         """Member information"""

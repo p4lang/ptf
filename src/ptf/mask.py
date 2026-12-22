@@ -115,8 +115,11 @@ class Mask:
         if hasattr(header, "args_details"):  # bf_pktpy
             return header.args_details()
 
+        from scapy.fields import FCSField
+
         # build & parse packet to be sure all fields are correctly filled
-        present = header.__class__(bytes(header)).fields
+        parsed = header.__class__(bytes(header))
+        present = parsed.fields
         fields = []
         for field in hdr_type.fields_desc:
             if field.name not in present:
@@ -124,7 +127,14 @@ class Mask:
             try:
                 bits = field.size
             except Exception:  # noqa
-                bits = 8 * field.sz
+                if isinstance(field, FCSField):
+                    # addfield writes nothing: it goes at the end of the packet
+                    bits = 8 * field.sz
+                else:
+                    # "sz" is not always the width on the wire, for example for
+                    # the ARP addresses, whose type depends on the packet
+                    value = parsed.getfieldval(field.name)
+                    bits = 8 * len(field.addfield(parsed, b"", value))
             fields.append((field.name, bits))
         return fields
 

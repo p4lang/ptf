@@ -118,7 +118,7 @@ class TCP(Base, ValidateSportDport):
         ack = int(hex_str[16:24], 16)
         dataofs = int(hex_str[24:25], 16)
         reserved = int(hex_str[25:26], 16) >> 1
-        flags = int(hex_str[25:26], 16) % 2 * 512 + int(hex_str[26:28], 16)
+        flags = int(hex_str[25:26], 16) % 2 * 256 + int(hex_str[26:28], 16)
         window = int(hex_str[28:32], 16)
         chksum = int(hex_str[32:36], 16)
         urgptr = int(hex_str[36:40], 16)

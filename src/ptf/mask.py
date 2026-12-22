@@ -89,38 +89,44 @@ class Mask:
             raise MaskException("Unknown header type")
 
         try:
-            fields_desc = [
-                field
-                for field in hdr_type.fields_desc
-                if field.name
-                in list(
-                    self.exp_pkt[hdr_type]
-                    .__class__(bytes(self.exp_pkt[hdr_type]))
-                    .fields.keys()
-                )
-            ]  # build & parse packet to be sure all fields are correctly filled
+            fields = self._header_fields(hdr_type)
         except Exception as ex:  # noqa
             self.valid = False
             raise MaskException("Can not build or decode Packet") from ex
 
-        if field_name not in [x.name for x in fields_desc]:
+        if field_name not in [name for name, _ in fields]:
             self.valid = False
             raise MaskException("Field %s does not exist in frame" % field_name)
 
         hdr_offset = self.size - len(self.exp_pkt[hdr_type])
         offset = 0
         bitwidth = 0
-        for f in fields_desc:
-            try:
-                bits = f.size
-            except Exception:  # noqa
-                bits = 8 * f.sz
-            if f.name == field_name:
+        for name, bits in fields:
+            if name == field_name:
                 bitwidth = bits
                 break
-            else:
-                offset += bits
+            offset += bits
         return hdr_offset * 8 + offset, bitwidth
+
+    def _header_fields(self, hdr_type):
+        """Return (name, width in bits) of each field present in the header,
+        in the order in which they are sent."""
+        header = self.exp_pkt[hdr_type]
+        if hasattr(header, "args_details"):  # bf_pktpy
+            return header.args_details()
+
+        # build & parse packet to be sure all fields are correctly filled
+        present = header.__class__(bytes(header)).fields
+        fields = []
+        for field in hdr_type.fields_desc:
+            if field.name not in present:
+                continue
+            try:
+                bits = field.size
+            except Exception:  # noqa
+                bits = 8 * field.sz
+            fields.append((field.name, bits))
+        return fields
 
     def __str__(self):
         old_stdout = sys.stdout

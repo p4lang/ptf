@@ -3,6 +3,7 @@
 
 import pytest
 from scapy.layers.inet import IP, TCP, UDP
+from scapy.layers.l2 import ARP, Ether
 from scapy.layers.vxlan import VXLAN
 from scapy.packet import Packet
 
@@ -112,6 +113,33 @@ class TestMask:
         assert masked_simple_vxlan.pkt_match(
             packet_wth_custom_gpid
         ), "Packets should match"
+
+    @pytest.mark.parametrize(
+        "field_name, first_byte, last_byte",
+        (
+            ("op", 20, 21),
+            ("hwsrc", 22, 27),
+            ("psrc", 28, 31),
+            ("hwdst", 32, 37),
+            ("pdst", 38, 41),
+        ),
+    )
+    def test_mask__arp_fields(self, field_name, first_byte, last_byte):
+        mask = Mask(Ether() / ARP())
+        mask.set_do_not_care_packet(ARP, field_name)
+        masked = [i for i, bits in enumerate(mask.mask) if bits != 0xFF]
+        assert masked == list(range(first_byte, last_byte + 1))
+
+    def test_mask__vxlan_vni(self, scapy_simple_vxlan_packet):
+        mask = Mask(scapy_simple_vxlan_packet)
+        mask.set_do_not_care_packet(VXLAN, "vni")
+        # Ether, IP, UDP and the first 4 bytes of VXLAN, then 3 bytes of VNI
+        assert [i for i, bits in enumerate(mask.mask) if bits != 0xFF] == [46, 47, 48]
+
+    def test_mask__empty_options(self, scapy_simple_tcp_packet):
+        mask = Mask(scapy_simple_tcp_packet)
+        mask.set_do_not_care_packet(IP, "options")
+        assert mask.mask == [0xFF] * mask.size
 
     @pytest.mark.parametrize(
         "elements_to_ignore", ((UDP, "sport"), (IP, "not_existing_field"))

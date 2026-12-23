@@ -74,36 +74,39 @@ class UDP(Packet):
         XShortField("chksum", udp_checksum),
     ]
 
+    def _set_default_ports(self, **ports):
+        """Set the ports used by the next header, unless the user chose them"""
+        for name, port in ports.items():
+            if self.internal_value(name) is None:
+                setattr(self, name, port)
+
     def _combine(self, body_copy):
         if body_copy.name == "BFD":
             self._body = body_copy
-            self.sport = 3784
-            self.dport = 3784
+            self._set_default_ports(sport=3784, dport=3784)
             return self
         if body_copy.name == "BOOTP":
             self._body = body_copy
-            self.sport = 68
-            self.dport = 67
+            self._set_default_ports(sport=68, dport=67)
             return self
         if body_copy.name == "VXLAN":
             self._body = body_copy
-            self.sport = 4789
-            self.dport = 4789
+            self._set_default_ports(sport=4789, dport=4789)
             return self
         if body_copy.name == "MPLS":
             self._body = body_copy
-            self.dport = 6635
+            self._set_default_ports(dport=6635)
             return self
         if body_copy.name in ("DtelReportHdr", "DtelReportV2Hdr"):
             self._body = body_copy
-            self.dport = 32766
+            self._set_default_ports(dport=32766)
             return self
         if body_copy.name == "GTPU":
             self._body = body_copy
             return self
         if body_copy.name == "IB_BTH":
             self._body = body_copy
-            self.dport = 4791
+            self._set_default_ports(dport=4791)
             return self
         if body_copy.name == "SfcPause":
             self._body = body_copy

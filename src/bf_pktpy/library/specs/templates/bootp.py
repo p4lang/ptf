@@ -101,7 +101,7 @@ class BOOTP(Base):
             ("chaddr", self.chaddr, 128),
             ("sname", self.sname, 512),
             ("file", self.file, 1024),
-            ("options", self.options, 0),
+            ("options", self.options, 32 if self.options else 0),
         )
         return {"bootp": members}
 

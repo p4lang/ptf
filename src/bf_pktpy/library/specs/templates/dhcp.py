@@ -9,6 +9,7 @@
 
 from bf_pktpy.library.specs.base import Base
 import ipaddress
+import six
 
 # =============================================================================
 _options = {
@@ -176,7 +177,7 @@ class DHCP(Base):
                 if key not in _options:
                     raise ValueError("Unsupported option %r" % key)
                 opt_val, opt_len, opt_def = _options[key]
-                hex_str = hex(opt_val)[2:]
+                hex_str = hex(opt_val)[2:].zfill(2)
                 if hex_str == "ff":
                     self.options += hex_str
                     continue
@@ -188,8 +189,8 @@ class DHCP(Base):
                     hex_str += len_ + hex(type_)[2:].zfill(2)
                 else:
                     if opt_len == -1:
-                        len_ = hex(len(value))[2:]
-                        len_ = len_.zfill(len(len_) + len(len_) % 2)
+                        value = six.ensure_binary(value)
+                        hex_str += hex(len(value))[2:].zfill(2) + value.hex()
                     else:
                         len_ = hex(opt_len)[2:].zfill(2)
                         if opt_len == 7 and ":" in value:
@@ -201,7 +202,7 @@ class DHCP(Base):
                                 value = int(ipaddress.IPv4Address(value))
                                 value = hex(value)[2:].zfill(8)
                             else:
-                                value = hex(value)[2:]
+                                value = hex(value)[2:].zfill(2 * opt_len)
                             hex_str += len_ + value
                 self.options += hex_str
 
@@ -211,7 +212,7 @@ class DHCP(Base):
     def _members(self):
         """Member information"""
         value = eval("0x" + self.options)
-        len_ = len(self.options)
+        len_ = 4 * len(self.options)  # options is a string of hex digits
         members = (("options", value, len_),)
         return {"dhcp": members}
 

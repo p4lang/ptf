@@ -45,11 +45,7 @@ Dot1Q = scapy.layers.l2.Dot1Q
 GRE = scapy.layers.l2.GRE
 IP = scapy.layers.inet.IP
 IPOption = scapy.layers.inet.IPOption
-try:
-    ARP = scapy.layers.inet.ARP
-except AttributeError:
-    # Works with more recent versions of Scapy
-    ARP = scapy.layers.l2.ARP
+ARP = scapy.layers.l2.ARP
 TCP = scapy.layers.inet.TCP
 UDP = scapy.layers.inet.UDP
 ICMP = scapy.layers.inet.ICMP
@@ -63,12 +59,14 @@ if not config.get("disable_rocev2", False):
     try:
         ptf.disable_logging()
         scapy.main.load_contrib("roce")
-        BTH = scapy.contrib.roce.BTH
+        from scapy.contrib import roce as _roce
+
+        BTH = _roce.BTH
         ptf.enable_logging()
         logging.info("ROCEv2 support found in Scapy")
     except Exception:
         ptf.enable_logging()
-        logging.warn("ROCEv2 support not found in Scapy")
+        logging.warning("ROCEv2 support not found in Scapy")
         pass
 
 if not config.get("disable_ipv6", False):
@@ -85,14 +83,16 @@ if not config.get("disable_erspan", False):
     try:
         ptf.disable_logging()
         scapy.main.load_contrib("erspan")
-        ERSPAN = scapy.contrib.erspan.ERSPAN
-        ERSPAN_III = scapy.contrib.erspan.ERSPAN_III
-        PlatformSpecific = scapy.contrib.erspan.ERSPAN_PlatformSpecific
+        from scapy.contrib import erspan as _erspan
+
+        ERSPAN = _erspan.ERSPAN
+        ERSPAN_III = _erspan.ERSPAN_III
+        PlatformSpecific = _erspan.ERSPAN_PlatformSpecific
         ptf.enable_logging()
         logging.info("ERSPAN support found in Scapy")
     except Exception:
         ptf.enable_logging()
-        logging.warn("ERSPAN support not found in Scapy")
+        logging.warning("ERSPAN support not found in Scapy")
         pass
 
 GENEVE = None
@@ -100,12 +100,14 @@ if not config.get("disable_geneve", False):
     try:
         ptf.disable_logging()
         scapy.main.load_contrib("geneve")
-        GENEVE = scapy.contrib.geneve.GENEVE
+        from scapy.contrib import geneve as _geneve
+
+        GENEVE = _geneve.GENEVE
         ptf.enable_logging()
         logging.info("GENEVE support found in Scapy")
     except Exception:
         ptf.enable_logging()
-        logging.warn("GENEVE support not found in Scapy")
+        logging.warning("GENEVE support not found in Scapy")
         pass
 
 MPLS = None
@@ -113,12 +115,14 @@ if not config.get("disable_mpls", False):
     try:
         ptf.disable_logging()
         scapy.main.load_contrib("mpls")
-        MPLS = scapy.contrib.mpls.MPLS
+        from scapy.contrib import mpls as _mpls
+
+        MPLS = _mpls.MPLS
         ptf.enable_logging()
         logging.info("MPLS support found in Scapy")
     except Exception:
         ptf.enable_logging()
-        logging.warn("MPLS support not found in Scapy")
+        logging.warning("MPLS support not found in Scapy")
         pass
 
 NVGRE = None
@@ -149,12 +153,14 @@ if not config.get("disable_igmp", False):
     try:
         ptf.disable_logging()
         scapy.main.load_contrib("igmp")
-        IGMP = scapy.contrib.igmp.IGMP
+        from scapy.contrib import igmp as _igmp
+
+        IGMP = _igmp.IGMP
         ptf.enable_logging()
         logging.info("IGMP support found in Scapy")
     except Exception:
         ptf.enable_logging()
-        logging.warn("IGMP support not found in Scapy")
+        logging.warning("IGMP support not found in Scapy")
         pass
 
 

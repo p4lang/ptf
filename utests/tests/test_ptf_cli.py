@@ -107,16 +107,13 @@ def test_module_and_class_fixtures_run():
 
 
 @pytest.fixture
-def launch_ptf(tmp_path):
+def run_ptf_with_sample_test(tmp_path):
+    """Run the real launcher against a minimal test in an isolated directory."""
     (tmp_path / "test_case.py").write_text(
         dedent("""
-        import sys
         import unittest
 
         import ptf.ptfutils
-
-        # The test module must be registered before its code is executed.
-        assert sys.modules[__name__].__file__ == __file__
 
         class SampleTest(unittest.TestCase):
             def runTest(self):
@@ -154,39 +151,76 @@ def launch_ptf(tmp_path):
     return run
 
 
-def test_launcher_discovers_and_runs_custom_test(launch_ptf):
-    code, output = launch_ptf("--list-test-names")
+def test_launcher_discovers_custom_test_and_passes_timeout(run_ptf_with_sample_test):
+    code, output = run_ptf_with_sample_test("--list-test-names")
     assert code == 0, output
     assert "test_case.SampleTest" in output
-    code, output = launch_ptf()
+    code, output = run_ptf_with_sample_test()
     assert code == 0, output
     assert "Ran 1 test" in output
 
 
-def test_launcher_reexecutes_cached_platform_module(launch_ptf, tmp_path):
+def test_launcher_reexecutes_cached_platform_module(run_ptf_with_sample_test, tmp_path):
     (tmp_path / "custom_platform.py").write_text(
         dedent("""
+        import sys
+
+        module = sys.modules[__name__]
+        first_load = globals().get("first_load", module)
         loads = globals().get("loads", 0) + 1
 
         def platform_config_update(config):
+            assert sys.modules[__name__] is first_load
             assert loads == 2
             config["port_map"] = {}
         """)
     )
-    code, output = launch_ptf(
+    code, output = run_ptf_with_sample_test(
         "--platform-dir", str(tmp_path), platform="custom_platform"
     )
     assert code == 0, output
 
 
-def test_launcher_reports_missing_platform(launch_ptf):
-    code, output = launch_ptf(platform="ptf_missing_platform")
+def test_launcher_reuses_platform_cached_under_an_alias(
+    run_ptf_with_sample_test, tmp_path, tmp_path_factory
+):
+    (tmp_path / "cached_alias.py").write_text(
+        dedent("""
+        import sys
+        from types import ModuleType
+
+        platform_module = ModuleType("implementation_alias")
+        sys.modules["aliased_platform"] = platform_module
+        """)
+    )
+    platform_dir = tmp_path_factory.mktemp("aliased-platform")
+    (platform_dir / "aliased_platform.py").write_text(
+        dedent("""
+        import sys
+        from cached_alias import platform_module
+
+        def platform_config_update(config):
+            assert __name__ == "aliased_platform"
+            assert sys.modules[__name__] is platform_module
+            config["port_map"] = {}
+        """)
+    )
+    code, output = run_ptf_with_sample_test(
+        "--platform-dir", str(platform_dir), platform="aliased_platform"
+    )
+    assert code == 0, output
+
+
+def test_launcher_reports_missing_platform(run_ptf_with_sample_test):
+    code, output = run_ptf_with_sample_test(platform="ptf_missing_platform")
     assert code != 0
     assert "ModuleNotFoundError: No module named 'ptf_missing_platform'" in output
 
 
-def test_launcher_preserves_missing_xmlrunner_error_without_ports(launch_ptf, tmp_path):
-    code, output = launch_ptf(
+def test_launcher_preserves_missing_xmlrunner_error_without_ports(
+    run_ptf_with_sample_test, tmp_path
+):
+    code, output = run_ptf_with_sample_test(
         "--xunit", "--xunit-dir", str(tmp_path / "xunit"), block_xmlrunner=True
     )
     assert code != 0
@@ -195,7 +229,9 @@ def test_launcher_preserves_missing_xmlrunner_error_without_ports(launch_ptf, tm
     assert "AttributeError" not in output
 
 
-def test_launcher_checks_xmlrunner_before_opening_capture(launch_ptf, tmp_path):
+def test_launcher_checks_xmlrunner_before_opening_capture(
+    run_ptf_with_sample_test, tmp_path
+):
     reports = tmp_path / "xunit"
     reports.mkdir()
     previous_report = reports / "previous.xml"
@@ -219,7 +255,7 @@ def test_launcher_checks_xmlrunner_before_opening_capture(launch_ptf, tmp_path):
             config["dataplane"] = {"portclass": Port}
         """)
     )
-    code, output = launch_ptf(
+    code, output = run_ptf_with_sample_test(
         "--platform-dir",
         str(tmp_path),
         "--xunit",

@@ -41,6 +41,48 @@ def test_poll_failure_retains_recent_packets_and_full_count():
     assert f"{len(packets)} total packets" in result.format()
 
 
+def test_poll_checks_new_packets_after_waiting(monkeypatch):
+    dataplane = DataPlane.__new__(DataPlane)
+    dataplane.cvar = Condition()
+    dataplane.logger = logging.getLogger("dataplane")
+    packets = [(b"unmatched", 1.0)]
+    dataplane.packet_queues = {(0, 1): packets}
+
+    def receive_packet(remaining):
+        assert remaining > 0
+        assert not packets
+        packets.append((b"match", 2.0))
+
+    monkeypatch.setattr(dataplane.cvar, "wait", receive_packet)
+    result = dataplane.poll(port_number=1, timeout=2, exp_pkt=b"match")
+
+    assert isinstance(result, DataPlane.PollSuccess)
+    assert tuple(result) == (0, 1, b"match", 2.0)
+
+
+def test_poll_checks_filters_in_order_and_skips_the_rest_on_rejection():
+    dataplane = DataPlane.__new__(DataPlane)
+    dataplane.cvar = Condition()
+    dataplane.logger = logging.getLogger("dataplane")
+    dataplane.packet_queues = {(0, 1): [(b"reject", 1.0), (b"accept", 2.0)]}
+    calls = []
+
+    def first_filter(packet):
+        calls.append(("first", packet))
+        return packet == b"accept"
+
+    def second_filter(packet):
+        calls.append(("second", packet))
+        return True
+
+    result = dataplane.poll(
+        port_number=1, timeout=0, filters=[first_filter, second_filter]
+    )
+
+    assert tuple(result) == (0, 1, b"accept", 2.0)
+    assert calls == [("first", b"reject"), ("first", b"accept"), ("second", b"accept")]
+
+
 @pytest.fixture
 def nn_pair():
     address = f"inproc://ptf-test-{uuid4()}"

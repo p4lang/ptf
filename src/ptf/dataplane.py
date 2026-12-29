@@ -965,55 +965,52 @@ class DataPlane(Thread):
         """
 
         def filter_check(pkt):
-            for f in filters:
-                if not f(pkt):
+            for packet_filter in filters:
+                if not packet_filter(pkt):
                     return False
             return True
 
         if exp_pkt and (port_number is None):
             self.logger.warning("Dataplane poll with exp_pkt but no port number")
 
+        if timeout is None:
+            timeout = ptfutils.default_timeout
         recent_packets: deque[bytes] = deque(maxlen=DataPlane.POLL_MAX_RECENT_PACKETS)
         packet_count = 0
 
-        # Retrieve the packet. Returns (device number, port number, packet, time).
-        def grab():
-            nonlocal packet_count
-            self.logger.debug("Grabbing packet")
-            for rcv_port_number, pkt, timestamp in self.packets(
-                device_number, port_number
-            ):
-                rcv_device_number = device_number
-                recent_packets.append(pkt)
-                packet_count += 1
-                self.logger.debug(
-                    "Checking packet from device %d, port %d",
-                    rcv_device_number,
-                    rcv_port_number,
-                )
-                if not filter_check(pkt):
-                    self.logger.debug("Paket does not match filter, discarding")
-                    continue
-                if not exp_pkt or match_exp_pkt(exp_pkt, pkt):
-                    return DataPlane.PollSuccess(
-                        rcv_device_number, rcv_port_number, pkt, exp_pkt, timestamp
-                    )
-
-            self.logger.debug("Did not find packet")
-            return None
-
         with self.cvar:
-            ret = ptfutils.timed_wait(self.cvar, grab, timeout=timeout)
+            deadline = time.time() + timeout
+            while True:
+                self.logger.debug("Grabbing packet")
+                for rcv_port_number, pkt, timestamp in self.packets(
+                    device_number, port_number
+                ):
+                    recent_packets.append(pkt)
+                    packet_count += 1
+                    self.logger.debug(
+                        "Checking packet from device %d, port %d",
+                        device_number,
+                        rcv_port_number,
+                    )
+                    if not filter_check(pkt):
+                        self.logger.debug("Packet does not match filter, discarding")
+                        continue
+                    if not exp_pkt or match_exp_pkt(exp_pkt, pkt):
+                        return DataPlane.PollSuccess(
+                            device_number, rcv_port_number, pkt, exp_pkt, timestamp
+                        )
 
-        if ret is None:
-            self.logger.debug(
-                "Poll timeout, no packet from device %d, port %r",
-                device_number,
-                port_number,
-            )
-            return DataPlane.PollFailure(exp_pkt, recent_packets, packet_count)
+                self.logger.debug("Did not find packet")
+                self.cvar.wait(deadline - time.time())
+                if time.time() > deadline:
+                    break
 
-        return ret
+        self.logger.debug(
+            "Poll timeout, no packet from device %d, port %r",
+            device_number,
+            port_number,
+        )
+        return DataPlane.PollFailure(exp_pkt, recent_packets, packet_count)
 
     def kill(self):
         """

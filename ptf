@@ -114,8 +114,11 @@ config_default = {
 
 
 def import_module(root_path, module_name):
-    """Try to import a module and class directly instead of the typical
-    Python method. Allows for dynamic imports."""
+    """Load a test or platform from its configured directory with exec_module.
+
+    This replaces the deprecated load_module API. Register the module before
+    executing it so imports made during execution can find it.
+    """
     spec = importlib.machinery.PathFinder.find_spec(module_name, [root_path])
     if spec is None or spec.loader is None:
         raise ModuleNotFoundError(
@@ -128,6 +131,7 @@ def import_module(root_path, module_name):
     else:
         # Keep the module identity when re-executing an already imported platform.
         module = previous
+        module.__name__ = spec.name
         module.__spec__ = spec
         module.__loader__ = spec.loader
         module.__package__ = spec.parent

@@ -12,8 +12,12 @@
 import sys
 import os
 import logging
+from typing import TYPE_CHECKING
 
 from . import ptfutils
+
+if TYPE_CHECKING:
+    from .dataplane import DataPlane
 
 try:
     from ._version import __version__
@@ -28,7 +32,7 @@ config = {}
 
 # Global DataPlane instance used by all tests.
 # Populated by oft.
-dataplane_instance = None
+dataplane_instance: "DataPlane | None" = None
 
 
 def open_logfile(name):
